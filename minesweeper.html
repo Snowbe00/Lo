@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Сапёр 16x16</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #111;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      font-family: sans-serif;
+    }
+
+    #stage {
+      position: relative;
+      width: min(100vw, calc(100vh * 0.75));
+      height: min(100vh, calc(100vw * 1.3333333333));
+      overflow: hidden;
+      background: #000;
+    }
+
+    /* Поле 16x16 внутри центрального экрана */
+    #viewport-clip {
+      position: absolute;
+      left: 19.6%;
+      top: 15.2%;
+      width: 60.8%;
+      height: 45.6%;
+      overflow: hidden;
+      z-index: 2;
+    }
+
+    #world {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform: translate3d(0px, 0px, 0px);
+      will-change: transform;
+    }
+
+    #board {
+      display: grid;
+      grid-template-columns: repeat(16, minmax(0, 1fr));
+      grid-template-rows: repeat(16, minmax(0, 1fr));
+      width: 160%;
+      height: 160%;
+      background: #d8cfc2;
+      border: 2px solid #2b211b;
+    }
+
+    .cell {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      border: 1px solid #5c493e;
+      background: #c8b8a6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: clamp(12px, 2.2vw, 22px);
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .cell.revealed {
+      background: #efe7dc;
+      border-color: #9b887a;
+      cursor: default;
+    }
+
+    .cell.mine {
+      background: #c93b2b;
+      color: #fff;
+    }
+
+    .cell.flagged {
+      background: #b99b6b;
+    }
+
+    .flag-img {
+      display: block;
+      width: 80%;
+      height: 80%;
+      max-width: 80%;
+      max-height: 80%;
+      flex-shrink: 0;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    /* Слой окружения и текстового поля */
+    #bg-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    /* Спрайт персонажа */
+    #sprite-layer {
+      position: absolute;
+      right: 0;
+      bottom: 25%;
+      height: 29%;
+      width: auto;
+      z-index: 4;
+      cursor: pointer;
+    }
+
+    /* Кнопки инструментов слева и справа от нижней стрелки по новому референсу */
+    #tools-bar {
+      position: absolute;
+      left: 19.6%;
+      top: 52.8%;
+      width: 60.8%;
+      height: 8.2%;
+      padding: 0 14%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 6;
+      pointer-events: none;
+    }
+
+    .tool-btn {
+      height: 92%;
+      aspect-ratio: 1 / 1;
+      padding: 0;
+      border: 2px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.78;
+    }
+
+    .tool-btn.active {
+      opacity: 1;
+      filter: drop-shadow(0 0 4px #ffe6a8);
+    }
+
+    .tool-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    /* Стрелки */
+    #arrows-layer {
+      position: absolute;
+      left: 19.6%;
+      top: 15.2%;
+      width: 60.8%;
+      height: 45.6%;
+      object-fit: contain;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .arrow-hit {
+      position: absolute;
+      z-index: 7;
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    #arrow-up {
+      left: 44%;
+      top: 14%;
+      width: 12%;
+      height: 9%;
+    }
+
+    #arrow-down {
+      left: 44%;
+      top: 53%;
+      width: 12%;
+      height: 9%;
+    }
+
+    #arrow-left {
+      left: 17%;
+      top: 32%;
+      width: 9%;
+      height: 12%;
+    }
+
+    #arrow-right {
+      left: 74%;
+      top: 32%;
+      width: 9%;
+      height: 12%;
+    }
+
+    #text-box {
+      position: absolute;
+      left: 6%;
+      top: 78%;
+      width: 88%;
+      height: 18%;
+      z-index: 8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 8px 14px;
+      color: #231812;
+      font-size: clamp(14px, 2.5vw, 24px);
+      font-weight: 600;
+      pointer-events: none;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="viewport-clip">
+      <div id="world">
+        <div id="board"></div>
+      </div>
+    </div>
+
+    <img id="bg-layer" src="Без названия517_20261217125421.png" alt="" />
+    <img id="sprite-layer" src="Без названия517_20261217125003.png" alt="" />
+    <img id="arrows-layer" src="Без названия517_20261217125318.png" alt="" />
+
+    <div id="tools-bar">
+      <button id="tool-flag" class="tool-btn" type="button" aria-label="Флаг">
+        <img src="Без названия517_20261217131040.png" alt="Флаг" />
+      </button>
+      <button id="tool-reveal" class="tool-btn active" type="button" aria-label="Открыть клетку">
+        <img src="Без названия517_20261217131032.png" alt="Открыть" />
+      </button>
+    </div>
+
+    <button id="arrow-up" class="arrow-hit" type="button" aria-label="Вверх"></button>
+    <button id="arrow-down" class="arrow-hit" type="button" aria-label="Вниз"></button>
+    <button id="arrow-left" class="arrow-hit" type="button" aria-label="Влево"></button>
+    <button id="arrow-right" class="arrow-hit" type="button" aria-label="Вправо"></button>
+
+    <div id="text-box"> . . . </div>
+  </div>
+
+  <script>
+    const SPRITE_DEFAULT = "Без названия517_20261217125003.png";
+    const SPRITE_LOSE = "Без названия517_20261217125016.png";
+    const SPRITE_HINT = "Без названия517_20261217125022.png";
+    const FLAG_TEXTURE = "Без названия517_20261217130337.png";
+
+    const LOSE_PHRASES = [
+      "туппица, лузер, лох",
+      "повзеет в следующий раз",
+      "я это сфотографирую на память"
+    ];
+
+    const ROWS = 16;
+    const COLS = 16;
+    const MINES_COUNT = 40;
+    const HOLD_MS = 450;
+    const RESTART_DELAY_MS = 2500;
+    const HINT_RESET_MS = 15000;
+
+    const boardEl = document.getElementById("board");
+    const worldEl = document.getElementById("world");
+    const spriteEl = document.getElementById("sprite-layer");
+    const textBoxEl = document.getElementById("text-box");
+    const toolFlagBtn = document.getElementById("tool-flag");
+    const toolRevealBtn = document.getElementById("tool-reveal");
+
+    let grid = [];
+    let gameOver = false;
+    let firstClickDone = false;
+    let mode = "default"; // "default" | "lose" | "hint" | "win"
+    let activeTool = "reveal"; // "reveal" | "flag"
+    let restartTimer = null;
+    let hintResetTimer = null;
+    let camX = 0;
+    let camY = 0;
+    let camRaf = null;
+    let activeDir = null;
+
+    function setTool(tool) {
+      activeTool = tool;
+      toolFlagBtn.classList.toggle("active", tool === "flag");
+      toolRevealBtn.classList.toggle("active", tool === "reveal");
+    }
+
+    toolFlagBtn.addEventListener("click", () => setTool("flag"));
+    toolRevealBtn.addEventListener("click", () => setTool("reveal"));
+
+    function setDefaultState() {
+      clearTimeout(hintResetTimer);
+      mode = "default";
+      spriteEl.src = SPRITE_DEFAULT;
+      textBoxEl.textContent = " . . . ";
+    }
+
+    function setLoseState() {
+      clearTimeout(hintResetTimer);
+      mode = "lose";
+      spriteEl.src = SPRITE_LOSE;
+      const phrase = LOSE_PHRASES[Math.floor(Math.random() * LOSE_PHRASES.length)];
+      textBoxEl.textContent = phrase;
+    }
+
+    function scheduleRestart() {
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => {
+        camX = 0;
+        camY = 0;
+        buildBoard();
+        applyCamera();
+      }, RESTART_DELAY_MS);
+    }
+
+    function getHintText() {
+      if (!firstClickDone) {
+        return "Поле ещё не открыто. Нажми на любую клетку, чтобы начать — первый ход безопасен.";
+      }
+
+      const safeCells = [];
+      const unflaggedMines = [];
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const cell = grid[r][c];
+          if (!cell.revealed && !cell.mine) {
+            safeCells.push(cell);
+          } else if (!cell.revealed && cell.mine && !cell.flagged) {
+            unflaggedMines.push(cell);
+          }
+        }
+      }
+
+      if (unflaggedMines.length > 0 && Math.random() < 0.5) {
+        const target = unflaggedMines[Math.floor(Math.random() * unflaggedMines.length)];
+        return `Подсказка: на клетке (${target.r + 1}, ${target.c + 1}) находится бомба — поставь флаг.`;
+      }
+
+      if (safeCells.length > 0) {
+        const target = safeCells[Math.floor(Math.random() * safeCells.length)];
+        return `Подсказка: клетку (${target.r + 1}, ${target.c + 1}) можно безопасно открыть.`;
+      }
+
+      return "Все безопасные клетки уже открыты!";
+    }
+
+    function setHintState() {
+      if (gameOver) return;
+      mode = "hint";
+      spriteEl.src = SPRITE_HINT;
+      textBoxEl.textContent = getHintText();
+
+      clearTimeout(hintResetTimer);
+      hintResetTimer = setTimeout(() => {
+        if (!gameOver) {
+          setDefaultState();
+        }
+      }, HINT_RESET_MS);
+    }
+
+    spriteEl.addEventListener("click", () => {
+      setHintState();
+    });
+
+    function createEmptyGrid() {
+      grid = [];
+      for (let r = 0; r < ROWS; r++) {
+        const row = [];
+        for (let c = 0; c < COLS; c++) {
+          row.push({
+            r,
+            c,
+            mine: false,
+            revealed: false,
+            flagged: false,
+            adjacent: 0,
+            el: null
+          });
+        }
+        grid.push(row);
+      }
+    }
+
+    function placeMines(excludeR, excludeC) {
+      let placed = 0;
+      while (placed < MINES_COUNT) {
+        const r = Math.floor(Math.random() * ROWS);
+        const c = Math.floor(Math.random() * COLS);
+        if (grid[r][c].mine) continue;
+        if (Math.abs(r - excludeR) <= 1 && Math.abs(c - excludeC) <= 1) continue;
+        grid[r][c].mine = true;
+        placed++;
+      }
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (grid[r][c].mine) continue;
+          let count = 0;
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+              const nr = r + dr;
+              const nc = c + dc;
+              if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && grid[nr][nc].mine) {
+                count++;
+              }
+            }
+          }
+          grid[r][c].adjacent = count;
+        }
+      }
+    }
+
+    function setWinState() {
+      clearTimeout(hintResetTimer);
+      mode = "win";
+      spriteEl.src = SPRITE_LOSE;
+      textBoxEl.textContent = "Неплохо";
+    }
+
+    function checkWin() {
+      let safeClosed = 0;
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (!grid[r][c].mine && !grid[r][c].revealed) {
+            safeClosed++;
+          }
+        }
+      }
+      if (safeClosed === 0 && !gameOver) {
+        gameOver = true;
+        setWinState();
+        scheduleRestart();
+      }
+    }
+
+    function revealCell(r, c) {
+      const cell = grid[r][c];
+      if (cell.revealed || cell.flagged || gameOver) return;
+
+      if (!firstClickDone) {
+        firstClickDone = true;
+        placeMines(r, c);
+      }
+
+      cell.revealed = true;
+      cell.el.classList.add("revealed");
+
+      if (cell.mine) {
+        cell.el.classList.add("mine");
+        cell.el.textContent = "*";
+        gameOver = true;
+        revealAllMines();
+        setLoseState();
+        scheduleRestart();
+        return;
+      }
+
+      if (cell.adjacent > 0) {
+        cell.el.textContent = String(cell.adjacent);
+      } else {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+              revealCell(nr, nc);
+            }
+          }
+        }
+      }
+
+      checkWin();
+    }
+
+    function revealAllMines() {
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const cell = grid[r][c];
+          if (cell.mine && !cell.revealed) {
+            cell.revealed = true;
+            cell.el.classList.add("revealed", "mine");
+            cell.el.textContent = "*";
+          }
+        }
+      }
+    }
+
+    function toggleFlag(r, c) {
+      const cell = grid[r][c];
+      if (cell.revealed || gameOver) return;
+      cell.flagged = !cell.flagged;
+      cell.el.classList.toggle("flagged", cell.flagged);
+      if (cell.flagged) {
+        cell.el.innerHTML = `<img class="flag-img" src="${FLAG_TEXTURE}" alt="F" />`;
+      } else {
+        cell.el.innerHTML = "";
+      }
+    }
+
+    function buildBoard() {
+      clearTimeout(restartTimer);
+      clearTimeout(hintResetTimer);
+      boardEl.innerHTML = "";
+      createEmptyGrid();
+      gameOver = false;
+      firstClickDone = false;
+      setDefaultState();
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const cell = grid[r][c];
+          const el = document.createElement("div");
+          el.className = "cell";
+          cell.el = el;
+
+          let holdTimer = null;
+          let holdTriggered = false;
+
+          const startPress = (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            holdTriggered = false;
+            clearTimeout(holdTimer);
+            holdTimer = setTimeout(() => {
+              holdTriggered = true;
+              toggleFlag(r, c);
+            }, HOLD_MS);
+          };
+
+          const cancelPress = () => {
+            clearTimeout(holdTimer);
+          };
+
+          const endPress = () => {
+            clearTimeout(holdTimer);
+            if (!holdTriggered) {
+              if (activeTool === "flag") {
+                toggleFlag(r, c);
+              } else {
+                revealCell(r, c);
+              }
+            }
+          };
+
+          el.addEventListener("pointerdown", startPress);
+          el.addEventListener("pointerup", endPress);
+          el.addEventListener("pointerleave", cancelPress);
+          el.addEventListener("pointercancel", cancelPress);
+          el.addEventListener("contextmenu", (e) => e.preventDefault());
+
+          boardEl.appendChild(el);
+        }
+      }
+    }
+
+    /* Камера без ограничений по границам */
+    function applyCamera() {
+      worldEl.style.transform = `translate3d(${camX}px, ${camY}px, 0px)`;
+    }
+
+    function stepCamera() {
+      if (!activeDir) {
+        camRaf = null;
+        return;
+      }
+      const speed = 6;
+      if (activeDir === "up") camY += speed;
+      if (activeDir === "down") camY -= speed;
+      if (activeDir === "left") camX += speed;
+      if (activeDir === "right") camX -= speed;
+      applyCamera();
+      camRaf = requestAnimationFrame(stepCamera);
+    }
+
+    function bindArrow(id, dir) {
+      const btn = document.getElementById(id);
+      const onDown = (e) => {
+        e.preventDefault();
+        activeDir = dir;
+        if (!camRaf) {
+          camRaf = requestAnimationFrame(stepCamera);
+        }
+      };
+      const onUp = () => {
+        if (activeDir === dir) {
+          activeDir = null;
+        }
+      };
+      btn.addEventListener("pointerdown", onDown);
+      btn.addEventListener("pointerup", onUp);
+      btn.addEventListener("pointerleave", onUp);
+      btn.addEventListener("pointercancel", onUp);
+    }
+
+    bindArrow("arrow-up", "up");
+    bindArrow("arrow-down", "down");
+    bindArrow("arrow-left", "left");
+    bindArrow("arrow-right", "right");
+
+    buildBoard();
+    applyCamera();
+  </script>
+</body>
+</html>
